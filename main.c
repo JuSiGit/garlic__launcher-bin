@@ -15,8 +15,10 @@
 /* Title ID de Garlic LLM 9B (et du pack dual). Modifiable au besoin. */
 #define GARLIC_TITLE_ID "PSAI00001"
  
-/* ID utilisateur forcé (hexadécimal, ex. 0x1a2b3c4d), 0 = détection automatique. */
-#define GARLIC_USER_ID 0
+/* ID utilisateur forcé, 0 = détection automatique.
+ * Profil de Julien (dossier /user/home/1de40078, vérifié en FTP le 2026-12-09).
+ * À changer si la PS4 est réinitialisée ou le profil recréé. */
+#define GARLIC_USER_ID 0x1de40078
  
 /* Cherche un ID utilisateur dans /user/home : un dossier par profil local,
  * nommé par l'ID en hexadécimal (8 caractères). Renvoie -1 si rien. */
@@ -36,6 +38,9 @@ static int32_t user_from_home(int *count) {
     if (!ok) continue;
     long v = strtol(e->d_name, NULL, 16);
     if (v <= 0 || v == 0xFFFFFFFFL) continue;
+    /* 10000000 à 10000004 : dossiers réservés au système, pas de vrais profils
+     * (test du 2026-12-09 : lancer Garlic pour 10000000 a planté la console). */
+    if (v >= 0x10000000L && v <= 0x100000FFL) continue;
     (*count)++;
     if (found == -1) found = (int32_t)v;
   }
