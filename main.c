@@ -1,0 +1,83 @@
+/*
+ * garlic_launcher — payload GoldHEN (.bin) qui lance Garlic LLM (Title ID PSAI00001)
+ * puis se termine. Pensé pour le BinLoader de GoldHEN (port 9090).
+ *
+ * Le BinLoader jailbreake déjà le processus hôte avant de nous exécuter
+ * (voir klog : "found and jailbroken target process"). On se contente donc
+ * de charger libSceSystemService, d'y résoudre sceLncUtilLaunchApp, de
+ * récupérer l'utilisateur connecté, et de lancer l'app.
+ *
+ * SDK : Scene-Collective/ps4-payload-sdk (lignée CTurt > IDC > xvortex > stooged).
+ */
+
+#include "ps4.h"
+
+/* Title ID de Garlic LLM 9B (et du pack dual). Modifiable au besoin. */
+#define GARLIC_TITLE_ID "PSAI00001"
+
+/* Paramètre de lancement, repris du daemon app_control (PS4 Manager Tools AJ),
+ * qui lance avec succès des apps en 9.00/11.00. */
+typedef struct {
+  uint32_t sz;           /* sizeof(LncAppParam) */
+  uint32_t user_id;      /* ID d'un utilisateur réellement connecté */
+  uint32_t app_opt;      /* 0 */
+  uint64_t crash_report; /* 0 */
+  uint32_t check_flag;   /* 0 = aucun */
+} LncAppParam;
+
+/* sceLncUtilLaunchApp est exporté par libSceSystemService.sprx sur PS4. */
+int (*sceLncUtilLaunchApp)(const char *title_id, const char *argv[], LncAppParam *param);
+
+int _main(void) {
+  initKernel();
+  initLibc();
+  initNetwork();
+  initModule();
+  initSysUtil(); /* initialise aussi UserService (getInitialUser) */
+
+  printf_notification("Garlic launcher: demarrage");
+
+  int sysSvc = sceKernelLoadStartModule(
+      "/system/common/lib/libSceSystemService.sprx", 0, 0, 0, NULL, NULL);
+  if (sysSvc <= 0) {
+    printf_notification("Garlic launcher: libSceSystemService introuvable (0x%08x)", sysSvc);
+    return 0;
+  }
+
+  sceLncUtilLaunchApp = NULL;
+  RESOLVE(sysSvc, sceLncUtilLaunchApp);
+  if (!sceLncUtilLaunchApp) {
+    printf_notification("Garlic launcher: sceLncUtilLaunchApp non resolu");
+    return 0;
+  }
+
+  int32_t user_id = getInitialUser();
+  if (user_id <= 0) {
+    SceUserServiceLoginUserIdList list;
+    if (getUserIDList(&list) == 0) {
+      for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
+        if (list.userId[i] > 0) {
+          user_id = list.userId[i];
+          break;
+        }
+      }
+    }
+  }
+  if (user_id <= 0) {
+    printf_notification("Garlic launcher: aucun utilisateur connecte");
+    return 0;
+  }
+
+  LncAppParam param;
+  memset(&param, 0, sizeof(param));
+  param.sz = sizeof(param);
+  param.user_id = (uint32_t)user_id;
+
+  int res = sceLncUtilLaunchApp(GARLIC_TITLE_ID, NULL, &param);
+  if (res < 0) {
+    printf_notification("Garlic launcher: echec lancement (0x%08x)", res);
+  } else {
+    printf_notification("Garlic launcher: " GARLIC_TITLE_ID " lance (appId %d)", res);
+  }
+  return 0;
+}
