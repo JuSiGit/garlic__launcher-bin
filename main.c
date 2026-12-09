@@ -54,20 +54,42 @@ int _main(void) {
     return 0;
   }
  
-  int32_t user_id = getInitialUser();
-  if (user_id <= 0) {
+  /* Utilisateur connecté. Les fonctions getInitialUser()/getUserIDList() du SDK
+   * échouent si UserService est déjà initialisé dans le processus hôte
+   * (test du 2026-12-09 : « aucun utilisateur connecte »). On le fait nous-mêmes
+   * en tolérant l'erreur « déjà initialisé » (0x80960003). */
+  int userSvc = sceKernelLoadStartModule(
+      "/system/common/lib/libSceUserService.sprx", 0, 0, 0, NULL, NULL);
+  int (*usInit)(void *) = NULL;
+  int (*usInitialUser)(int32_t *) = NULL;
+  int (*usLoginList)(SceUserServiceLoginUserIdList *) = NULL;
+  getFunctionAddressByName(userSvc, "sceUserServiceInitialize", &usInit);
+  getFunctionAddressByName(userSvc, "sceUserServiceGetInitialUser", &usInitialUser);
+  getFunctionAddressByName(userSvc, "sceUserServiceGetLoginUserIdList", &usLoginList);
+ 
+  int rInit = usInit ? usInit(NULL) : -1;
+  int32_t user_id = -1;
+  int rInitial = -1, rList = -1;
+  if (usInitialUser) {
+    rInitial = usInitialUser(&user_id);
+    if (rInitial != 0) user_id = -1;
+  }
+  if (user_id == -1 || user_id == 0) {
     SceUserServiceLoginUserIdList list;
-    if (getUserIDList(&list) == 0) {
+    memset(&list, 0xFF, sizeof(list));
+    if (usLoginList) rList = usLoginList(&list);
+    if (rList == 0) {
       for (int i = 0; i < SCE_USER_SERVICE_MAX_LOGIN_USERS; i++) {
-        if (list.userId[i] > 0) {
+        if (list.userId[i] != -1 && list.userId[i] != 0) {
           user_id = list.userId[i];
           break;
         }
       }
     }
   }
-  if (user_id <= 0) {
-    printf_notification("Garlic launcher: aucun utilisateur connecte");
+  if (user_id == -1 || user_id == 0) {
+    printf_notification("Garlic launcher: aucun utilisateur (mod %x init %x initial %x liste %x)",
+                        userSvc, rInit, rInitial, rList);
     return 0;
   }
  
