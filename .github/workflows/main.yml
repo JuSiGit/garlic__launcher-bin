@@ -1,0 +1,20 @@
+name: Build garlic_launcher payload
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with PS4 Payload SDK
+        uses: Scene-Collective/ps4-payload-sdk@v1
+        with:
+          app_path: .
+          build_command: make
+      - name: Upload payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: garlic_launcher-bin
+          path: garlic_launcher.bin
+          if-no-files-found: error
