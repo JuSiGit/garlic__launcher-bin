@@ -15,6 +15,34 @@
 /* Title ID de Garlic LLM 9B (et du pack dual). Modifiable au besoin. */
 #define GARLIC_TITLE_ID "PSAI00001"
  
+/* ID utilisateur forcé (hexadécimal, ex. 0x1a2b3c4d), 0 = détection automatique. */
+#define GARLIC_USER_ID 0
+ 
+/* Cherche un ID utilisateur dans /user/home : un dossier par profil local,
+ * nommé par l'ID en hexadécimal (8 caractères). Renvoie -1 si rien. */
+static int32_t user_from_home(int *count) {
+  int32_t found = -1;
+  *count = 0;
+  DIR *d = opendir("/user/home");
+  if (!d) return -1;
+  struct dirent *e;
+  while ((e = readdir(d)) != NULL) {
+    if (e->d_namlen != 8) continue;
+    int ok = 1;
+    for (int i = 0; i < 8; i++) {
+      char c = e->d_name[i];
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) ok = 0;
+    }
+    if (!ok) continue;
+    long v = strtol(e->d_name, NULL, 16);
+    if (v <= 0 || v == 0xFFFFFFFFL) continue;
+    (*count)++;
+    if (found == -1) found = (int32_t)v;
+  }
+  closedir(d);
+  return found;
+}
+ 
 /* Paramètre de lancement, repris du daemon app_control (PS4 Manager Tools AJ),
  * qui lance avec succès des apps en 9.00/11.00. */
 typedef struct {
@@ -87,9 +115,21 @@ int _main(void) {
       }
     }
   }
+  /* Test du 2026-12-09 : init 0x80020001 (EPERM) — le processus hôte de GoldHEN
+   * n'a pas le droit d'utiliser UserService. Repli : dossiers de /user/home. */
+  int nHome = 0;
+  if (GARLIC_USER_ID != 0) {
+    user_id = (int32_t)GARLIC_USER_ID;
+  } else if (user_id == -1 || user_id == 0) {
+    user_id = user_from_home(&nHome);
+    if (user_id != -1) {
+      printf_notification("Garlic launcher: profil %08x (%d trouve(s) dans /user/home)",
+                          (uint32_t)user_id, nHome);
+    }
+  }
   if (user_id == -1 || user_id == 0) {
-    printf_notification("Garlic launcher: aucun utilisateur (mod %x init %x initial %x liste %x)",
-                        userSvc, rInit, rInitial, rList);
+    printf_notification("Garlic launcher: aucun utilisateur (mod %x init %x initial %x liste %x home %d)",
+                        userSvc, rInit, rInitial, rList, nHome);
     return 0;
   }
  
